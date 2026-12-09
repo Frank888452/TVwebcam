@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fillViewport="true">
+<LinearLayout
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:padding="24dp">
+
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="TV Cam" android:textSize="34sp" android:textColor="#FFFFFF"/>
+
+    <TextView android:id="@+id/status"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="..." android:textSize="22sp" android:textColor="#8BC34A"
+        android:layout_marginTop="8dp" android:layout_marginBottom="16dp"/>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal">
+        <Button android:id="@+id/btnStart" style="@style/Big"
+            android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_margin="6dp" android:text="INICIAR ENVIO"/>
+        <Button android:id="@+id/btnStop" style="@style/Big"
+            android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_margin="6dp" android:text="DETENER ENVIO"/>
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="12dp">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="2"
+            android:text="Brillo" android:textSize="24sp" android:textColor="#FFFFFF"/>
+        <Button android:id="@+id/bM" style="@style/Big" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_margin="6dp" android:text="-"/>
+        <TextView android:id="@+id/vB" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:gravity="center" android:textSize="24sp" android:textColor="#FFFFFF"/>
+        <Button android:id="@+id/bP" style="@style/Big" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_margin="6dp" android:text="+"/>
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="2"
+            android:text="Contraste" android:textSize="24sp" android:textColor="#FFFFFF"/>
+        <Button android:id="@+id/cM" style="@style/Big" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_margin="6dp" android:text="-"/>
+        <TextView android:id="@+id/vC" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:gravity="center" android:textSize="24sp" android:textColor="#FFFFFF"/>
+        <Button android:id="@+id/cP" style="@style/Big" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_margin="6dp" android:text="+"/>
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="2"
+            android:text="Gamma" android:textSize="24sp" android:textColor="#FFFFFF"/>
+        <Button android:id="@+id/gM" style="@style/Big" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_margin="6dp" android:text="-"/>
+        <TextView android:id="@+id/vG" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:gravity="center" android:textSize="24sp" android:textColor="#FFFFFF"/>
+        <Button android:id="@+id/gP" style="@style/Big" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_margin="6dp" android:text="+"/>
+    </LinearLayout>
+
+    <Button android:id="@+id/btnBatt" style="@style/Big"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_margin="6dp" android:layout_marginTop="16dp"
+        android:text="PERMITIR SEGUNDO PLANO (BATERIA)"/>
+</LinearLayout>
+</ScrollView>

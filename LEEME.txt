@@ -1,0 +1,3 @@
+1) Edita app/src/main/res/values/config.xml (firebase_url y password).
+2) Sube TODO el contenido de esta carpeta a un repositorio de GitHub (incluida la carpeta .github).
+3) Pestana Actions -> Build APK -> Artifacts -> TvCam-APK.
