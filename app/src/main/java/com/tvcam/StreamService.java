@@ -29,6 +29,8 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -37,6 +39,11 @@ public class StreamService extends Service
 
     public static volatile String STATUS = "Detenido";
     private static final String CH = "tvcam";
+
+    // ===== Interruptores de calidad (true = activado) =====
+    private static final boolean NIGHT_SCENE = true; // pide modo "noche" a la camara (si lo soporta). Si ves mas lag, ponelo en false
+    private static final boolean DENOISE = true;     // promedia cuadros para sacar el ruido
+    private static final boolean AUTO = true;        // estira niveles y levanta sombras automaticamente
 
     private Camera camera;
     private SurfaceTexture tex;
@@ -49,11 +56,20 @@ public class StreamService extends Service
     private volatile boolean running, uploading, camOk, opening;
     private volatile long lastCb, lastSent, lastViewerChange;
     private volatile String camMsg = "", netMsg = "";
-    private volatile byte[] lut;
+    private volatile byte[] userLut;
     private double lastViewerVal = -1;
     private int seq, pw, ph, fps, intervalMs, quality;
     private String base, room;
     private boolean onlyWatching;
+
+    // Estado del procesado de imagen
+    private byte[] prevY;
+    private long lastProc;
+    private final int[] hist = new int[256];
+    private final byte[] autoL = new byte[256];
+    private final byte[] comb = new byte[256];
+    private boolean autoInit;
+    private float aLo, aHi, aG = 1f;
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -114,50 +130,94 @@ public class StreamService extends Service
         }
     };
 
+    private interface Mod { void apply(Camera.Parameters p) throws Throwable; }
+
+    // Aplica un ajuste de camara por separado: si falla uno, no arruina los demas
+    private static void tweak(Camera c, Mod m) {
+        try {
+            Camera.Parameters p = c.getParameters();
+            m.apply(p);
+            c.setParameters(p);
+        } catch (Throwable t) { }
+    }
+
     private void openCamera() {
         try {
             closeCamera();
             int n = Camera.getNumberOfCameras();
             if (n == 0) { camMsg = "No se detecta ninguna camara"; return; }
-            Camera c = null;
-            for (int id = 0; id < n && c == null; id++) {
-                try { c = Camera.open(id); }
+            Camera c0 = null;
+            for (int id = 0; id < n && c0 == null; id++) {
+                try { c0 = Camera.open(id); }
                 catch (Throwable t) { camMsg = "Camara " + id + " ocupada o sin permiso"; }
             }
-            if (c == null) return;
+            if (c0 == null) return;
+            final Camera cm = c0;
+            final int tw = getResources().getInteger(R.integer.width);
+            final int th = getResources().getInteger(R.integer.height);
+            final int target = fps * 1000;
 
-            Camera.Parameters p = c.getParameters();
-            int tw = getResources().getInteger(R.integer.width);
-            int th = getResources().getInteger(R.integer.height);
-            Camera.Size best = null;
-            long bestD = Long.MAX_VALUE;
-            for (Camera.Size s : p.getSupportedPreviewSizes()) {
-                long d = Math.abs((long) s.width * s.height - (long) tw * th);
-                if (Math.abs(s.width * 9 - s.height * 16) > 100) d += 100000000L; // prefiere 16:9
-                if (d < bestD) { bestD = d; best = s; }
+            // 1) modo noche (primero, porque puede reiniciar otros parametros)
+            if (NIGHT_SCENE) {
+                tweak(cm, q -> {
+                    List<String> sm = q.getSupportedSceneModes();
+                    if (sm != null && sm.contains(Camera.Parameters.SCENE_MODE_NIGHT))
+                        q.setSceneMode(Camera.Parameters.SCENE_MODE_NIGHT);
+                });
             }
-            if (best != null) p.setPreviewSize(best.width, best.height);
-            try {
-                int target = fps * 1000;
-                int[] pick = null;
-                for (int[] r : p.getSupportedPreviewFpsRange()) {
-                    if (r[1] >= target && (pick == null || r[1] < pick[1])) pick = r;
+            // 2) tamano de preview: el mas cercano al pedido, prefiriendo 16:9
+            tweak(cm, q -> {
+                Camera.Size best = null;
+                long bd = Long.MAX_VALUE;
+                for (Camera.Size sz : q.getSupportedPreviewSizes()) {
+                    long dd = Math.abs((long) sz.width * sz.height - (long) tw * th);
+                    if (Math.abs(sz.width * 9 - sz.height * 16) > 100) dd += 100000000L;
+                    if (dd < bd) { bd = dd; best = sz; }
                 }
-                if (pick != null) p.setPreviewFpsRange(pick[0], pick[1]);
-            } catch (Throwable t) { }
-            p.setPreviewFormat(ImageFormat.NV21);
-            try { c.setParameters(p); } catch (Throwable t) { }
+                if (best != null) q.setPreviewSize(best.width, best.height);
+                q.setPreviewFormat(ImageFormat.NV21);
+            });
+            // 3) rango de fps amplio: con poca luz la camara puede tomarse mas tiempo por cuadro
+            tweak(cm, q -> {
+                int[] pick = null;
+                for (int[] r : q.getSupportedPreviewFpsRange()) {
+                    if (r[1] >= target && r[1] <= 30000
+                            && (pick == null || r[0] < pick[0] || (r[0] == pick[0] && r[1] < pick[1]))) pick = r;
+                }
+                if (pick != null) q.setPreviewFpsRange(pick[0], pick[1]);
+            });
+            // 4) mas exposicion (compensacion al ~70% del maximo)
+            tweak(cm, q -> {
+                int mx = q.getMaxExposureCompensation();
+                if (mx > 0) q.setExposureCompensation(Math.round(mx * 0.7f));
+                if (q.isAutoExposureLockSupported()) q.setAutoExposureLock(false);
+            });
+            // 5) anti-parpadeo de luces (red de 50 Hz en Argentina)
+            tweak(cm, q -> {
+                List<String> ab = q.getSupportedAntibanding();
+                if (ab != null && ab.contains(Camera.Parameters.ANTIBANDING_50HZ))
+                    q.setAntibanding(Camera.Parameters.ANTIBANDING_50HZ);
+            });
+            // 6) enfoque continuo
+            tweak(cm, q -> {
+                List<String> fm = q.getSupportedFocusModes();
+                if (fm != null && fm.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO))
+                    q.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO);
+            });
 
-            Camera.Size s = c.getParameters().getPreviewSize();
-            pw = s.width; ph = s.height;
+            Camera.Size s = cm.getParameters().getPreviewSize();
+            pw = s.width;
+            ph = s.height;
             int bs = pw * ph * 3 / 2;
-            c.addCallbackBuffer(new byte[bs]);
-            c.addCallbackBuffer(new byte[bs]);
+            cm.addCallbackBuffer(new byte[bs]);
+            cm.addCallbackBuffer(new byte[bs]);
             tex = new SurfaceTexture(10);
-            c.setPreviewTexture(tex);
-            c.setPreviewCallbackWithBuffer(this);
-            c.startPreview();
-            camera = c;
+            cm.setPreviewTexture(tex);
+            cm.setPreviewCallbackWithBuffer(this);
+            cm.startPreview();
+            camera = cm;
+            prevY = null;
+            autoInit = false;
             lastCb = SystemClock.elapsedRealtime();
             camMsg = "";
             camOk = true;
@@ -184,13 +244,10 @@ public class StreamService extends Service
         long now = SystemClock.elapsedRealtime();
         lastCb = now;
         try {
-            if (now - lastSent >= intervalMs && !uploading && shouldSend(now) && data.length >= pw * ph * 3 / 2) {
+            if (now - lastSent >= intervalMs && !uploading && shouldSend(now)
+                    && data.length >= pw * ph * 3 / 2) {
                 lastSent = now;
-                byte[] l = lut;
-                if (l != null) {
-                    int n = pw * ph;
-                    for (int i = 0; i < n; i++) data[i] = l[data[i] & 0xFF]; // solo luminancia: muy liviano
-                }
+                process(data, pw * ph, now);
                 YuvImage y = new YuvImage(data, ImageFormat.NV21, pw, ph, null);
                 ByteArrayOutputStream bo = new ByteArrayOutputStream(16384);
                 y.compressToJpeg(new Rect(0, 0, pw, ph), quality, bo);
@@ -202,6 +259,93 @@ public class StreamService extends Service
             }
         } catch (Throwable t) { uploading = false; }
         try { cam.addCallbackBuffer(data); } catch (Throwable t) { }
+    }
+
+    // Trabaja solo sobre la luminancia (Y): quita ruido, estira niveles y aplica los ajustes del usuario
+    private void process(byte[] d, int n, long now) {
+        boolean fresh = false;
+        if (prevY == null || prevY.length != n || now - lastProc > 2000) {
+            if (prevY == null || prevY.length != n) prevY = new byte[n];
+            System.arraycopy(d, 0, prevY, 0, n);
+            fresh = true;
+        }
+        lastProc = now;
+
+        // 1) Reduccion de ruido temporal: si el pixel casi no cambio, se promedia con el cuadro anterior
+        if (DENOISE && !fresh) {
+            byte[] pv = prevY;
+            for (int i = 0; i < n; i++) {
+                int c = d[i] & 0xFF, p = pv[i] & 0xFF;
+                int df = c - p;
+                int ad = df < 0 ? -df : df;
+                int o;
+                if (ad < 10) o = (3 * p + c + 2) >> 2;
+                else if (ad < 28) o = (p + c + 1) >> 1;
+                else o = c;
+                pv[i] = (byte) o;
+                d[i] = (byte) o;
+            }
+        }
+
+        // 2) Niveles automaticos
+        byte[] a = null;
+        if (AUTO) {
+            Arrays.fill(hist, 0);
+            for (int i = 0; i < n; i += 4) hist[d[i] & 0xFF]++;
+            a = buildAuto((n + 3) / 4);
+        }
+
+        // 3) Combinar con los ajustes manuales (D-pad) y aplicar
+        byte[] u = userLut;
+        byte[] f;
+        if (a == null) f = u;
+        else if (u == null) f = a;
+        else {
+            for (int i = 0; i < 256; i++) comb[i] = u[a[i] & 0xFF];
+            f = comb;
+        }
+        if (f != null) {
+            for (int i = 0; i < n; i++) d[i] = f[d[i] & 0xFF];
+        }
+    }
+
+    private byte[] buildAuto(int total) {
+        int t1 = total / 100, t2 = total * 995 / 1000;
+        int cum = 0, lo = 0, hi = 255;
+        boolean gotLo = false;
+        for (int i = 0; i < 256; i++) {
+            cum += hist[i];
+            if (!gotLo && cum >= t1) { lo = i; gotLo = true; }
+            if (cum >= t2) { hi = i; break; }
+        }
+        if (!autoInit) { aLo = lo; aHi = hi; }
+        else { aLo += (lo - aLo) * 0.15f; aHi += (hi - aHi) * 0.15f; }
+
+        float range = Math.max(aHi - aLo, 80f); // limite de ganancia para no amplificar demasiado el ruido
+
+        double sum = 0;
+        for (int i = 0; i < 256; i++) {
+            float v = (i - aLo) / range;
+            if (v < 0) v = 0;
+            if (v > 1) v = 1;
+            sum += hist[i] * v;
+        }
+        float mean = (float) (sum / Math.max(1, total));
+        float g = 1f;
+        if (mean > 0.01f && mean < 0.42f) g = (float) (Math.log(mean) / Math.log(0.42));
+        if (g < 1f) g = 1f;
+        if (g > 2.2f) g = 2.2f;
+        if (!autoInit) { aG = g; autoInit = true; }
+        else aG += (g - aG) * 0.15f;
+
+        for (int i = 0; i < 256; i++) {
+            float v = (i - aLo) / range;
+            if (v < 0) v = 0;
+            if (v > 1) v = 1;
+            v = (float) Math.pow(v, 1.0 / aG);
+            autoL[i] = (byte) Math.round(v * 255f);
+        }
+        return autoL;
     }
 
     private boolean shouldSend(long now) {
@@ -274,7 +418,7 @@ public class StreamService extends Service
 
     private void rebuildLut() {
         int b = Prefs.get(this, "b", 0), c = Prefs.get(this, "c", 100), g = Prefs.get(this, "g", 100);
-        if (b == 0 && c == 100 && g == 100) { lut = null; return; }
+        if (b == 0 && c == 100 && g == 100) { userLut = null; return; }
         byte[] l = new byte[256];
         float br = b / 100f, ct = c / 100f, gm = g / 100f;
         for (int i = 0; i < 256; i++) {
@@ -285,7 +429,7 @@ public class StreamService extends Service
             v = (float) Math.pow(v, 1.0 / gm);
             l[i] = (byte) Math.round(v * 255f);
         }
-        lut = l;
+        userLut = l;
     }
 
     @Override
