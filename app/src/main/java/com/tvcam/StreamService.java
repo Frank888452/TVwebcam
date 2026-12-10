@@ -22,6 +22,8 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Base64;
 
+import org.json.JSONObject;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -40,10 +42,9 @@ public class StreamService extends Service
     public static volatile String STATUS = "Detenido";
     private static final String CH = "tvcam";
 
-    // ===== Interruptores de calidad (true = activado) =====
-    private static final boolean NIGHT_SCENE = true; // pide modo "noche" a la camara (si lo soporta). Si ves mas lag, ponelo en false
-    private static final boolean DENOISE = true;     // promedia cuadros para sacar el ruido
-    private static final boolean AUTO = true;        // estira niveles y levanta sombras automaticamente
+    // Valores por defecto. Despues se controlan desde la pagina web (se guardan en el equipo).
+    private static final boolean DEF_NIGHT = true, DEF_DENOISE = true, DEF_AUTO = true;
+    private volatile boolean optNight, optDenoise, optAuto;
 
     private Camera camera;
     private SurfaceTexture tex;
@@ -89,6 +90,10 @@ public class StreamService extends Service
         intervalMs = 1000 / fps;
         quality = getResources().getInteger(R.integer.jpeg_quality);
         onlyWatching = getResources().getBoolean(R.bool.only_when_watching);
+        SharedPreferences sp0 = Prefs.sp(this);
+        optNight = sp0.getBoolean("o_night", DEF_NIGHT);
+        optDenoise = sp0.getBoolean("o_denoise", DEF_DENOISE);
+        optAuto = sp0.getBoolean("o_auto", DEF_AUTO);
 
         try {
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -123,6 +128,7 @@ public class StreamService extends Service
                         h.post(new Runnable() { public void run() { openCamera(); } });
                     }
                     if (onlyWatching) pollViewer();
+                    pollConfig();
                     updateStatus();
                 } catch (Throwable t) { }
                 try { Thread.sleep(3000); } catch (InterruptedException e) { break; }
@@ -158,7 +164,7 @@ public class StreamService extends Service
             final int target = fps * 1000;
 
             // 1) modo noche (primero, porque puede reiniciar otros parametros)
-            if (NIGHT_SCENE) {
+            if (optNight) {
                 tweak(cm, q -> {
                     List<String> sm = q.getSupportedSceneModes();
                     if (sm != null && sm.contains(Camera.Parameters.SCENE_MODE_NIGHT))
@@ -272,7 +278,7 @@ public class StreamService extends Service
         lastProc = now;
 
         // 1) Reduccion de ruido temporal: si el pixel casi no cambio, se promedia con el cuadro anterior
-        if (DENOISE && !fresh) {
+        if (optDenoise && !fresh) {
             byte[] pv = prevY;
             for (int i = 0; i < n; i++) {
                 int c = d[i] & 0xFF, p = pv[i] & 0xFF;
@@ -288,7 +294,7 @@ public class StreamService extends Service
 
         // 2) Niveles automaticos
         byte[] a = null;
-        if (AUTO) {
+        if (optAuto) {
             Arrays.fill(hist, 0);
             for (int i = 0; i < n; i += 4) hist[d[i] & 0xFF]++;
             a = buildAuto((n + 3) / 4);
@@ -308,7 +314,7 @@ public class StreamService extends Service
         }
 
         // Al levantar las sombras los colores quedan lavados: se refuerza un poco la saturacion (V/U)
-        if (AUTO) {
+        if (optAuto) {
             int gain = (int) ((1f + 0.35f * (aG - 1f)) * 256f);
             if (gain > 262) {
                 int end = n + n / 2;
@@ -377,6 +383,25 @@ public class StreamService extends Service
         } catch (Throwable t) {
             netMsg = "Sin conexion con la base: " + t.getMessage();
         }
+    }
+
+    // Lee las opciones que se eligen desde la pagina (auto / ruido / noche)
+    private void pollConfig() {
+        try {
+            String r = http("GET", base + "/cam/" + room + "/config.json", null).trim();
+            if (r.isEmpty() || r.equals("null")) return;
+            JSONObject o = new JSONObject(r);
+            boolean a = o.optBoolean("auto", optAuto);
+            boolean d = o.optBoolean("denoise", optDenoise);
+            boolean n = o.optBoolean("night", optNight);
+            if (a == optAuto && d == optDenoise && n == optNight) return;
+            boolean nightChanged = n != optNight;
+            optAuto = a; optDenoise = d; optNight = n;
+            Prefs.sp(this).edit().putBoolean("o_auto", a).putBoolean("o_denoise", d)
+                    .putBoolean("o_night", n).apply();
+            // el modo noche se aplica al abrir la camara: se reinicia (corte de ~5 s)
+            if (nightChanged && h != null) h.post(new Runnable() { public void run() { closeCamera(); } });
+        } catch (Throwable t) { }
     }
 
     private void upload(byte[] jpg) {
