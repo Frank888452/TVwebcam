@@ -3,9 +3,9 @@
     <string name="app_name">TV Cam</string>
     <string name="firebase_url">https://webcam-tv-default-rtdb.firebaseio.com</string>
     <string name="password">Casa2590</string>
-    <integer name="width">320</integer>
-    <integer name="height">240</integer>
-    <integer name="fps">3</integer>
-    <integer name="jpeg_quality">50</integer>
+    <integer name="width">480</integer>
+    <integer name="height">270</integer>
+    <integer name="fps">8</integer>
+    <integer name="jpeg_quality">40</integer>
     <bool name="only_when_watching">true</bool>
 </resources>
