@@ -133,6 +133,7 @@ public class StreamService extends Service
             long bestD = Long.MAX_VALUE;
             for (Camera.Size s : p.getSupportedPreviewSizes()) {
                 long d = Math.abs((long) s.width * s.height - (long) tw * th);
+                if (Math.abs(s.width * 9 - s.height * 16) > 100) d += 100000000L; // prefiere 16:9
                 if (d < bestD) { bestD = d; best = s; }
             }
             if (best != null) p.setPreviewSize(best.width, best.height);
