@@ -186,10 +186,10 @@ public class StreamService extends Service
                 }
                 if (pick != null) q.setPreviewFpsRange(pick[0], pick[1]);
             });
-            // 4) mas exposicion (compensacion al ~70% del maximo)
+            // 4) mas exposicion (compensacion al ~50% del maximo)
             tweak(cm, q -> {
                 int mx = q.getMaxExposureCompensation();
-                if (mx > 0) q.setExposureCompensation(Math.round(mx * 0.7f));
+                if (mx > 0) q.setExposureCompensation(Math.round(mx * 0.5f));
                 if (q.isAutoExposureLockSupported()) q.setAutoExposureLock(false);
             });
             // 5) anti-parpadeo de luces (red de 50 Hz en Argentina)
@@ -278,10 +278,9 @@ public class StreamService extends Service
                 int c = d[i] & 0xFF, p = pv[i] & 0xFF;
                 int df = c - p;
                 int ad = df < 0 ? -df : df;
-                int o;
-                if (ad < 10) o = (3 * p + c + 2) >> 2;
-                else if (ad < 28) o = (p + c + 1) >> 1;
-                else o = c;
+                // peso del cuadro nuevo (sobre 256): mitad si casi no cambio, 100% si hay movimiento (sin escalones)
+                int w = ad >= 24 ? 256 : 128 + ad * 5;
+                int o = p + (df * w + (df >= 0 ? 128 : -128)) / 256;
                 pv[i] = (byte) o;
                 d[i] = (byte) o;
             }
@@ -307,43 +306,57 @@ public class StreamService extends Service
         if (f != null) {
             for (int i = 0; i < n; i++) d[i] = f[d[i] & 0xFF];
         }
+
+        // Al levantar las sombras los colores quedan lavados: se refuerza un poco la saturacion (V/U)
+        if (AUTO) {
+            int gain = (int) ((1f + 0.35f * (aG - 1f)) * 256f);
+            if (gain > 262) {
+                int end = n + n / 2;
+                for (int i = n; i < end; i++) {
+                    int v = ((d[i] & 0xFF) - 128) * gain >> 8;
+                    if (v < -128) v = -128;
+                    if (v > 127) v = 127;
+                    d[i] = (byte) (v + 128);
+                }
+            }
+        }
     }
 
     private byte[] buildAuto(int total) {
-        int t1 = total / 100, t2 = total * 995 / 1000;
-        int cum = 0, lo = 0, hi = 255;
-        boolean gotLo = false;
+        // Punto negro: percentil 0.5% (tope 50). Los blancos NO se estiran para no quemarlos.
+        int t1 = total / 200;
+        int cum = 0, lo = 0;
         for (int i = 0; i < 256; i++) {
             cum += hist[i];
-            if (!gotLo && cum >= t1) { lo = i; gotLo = true; }
-            if (cum >= t2) { hi = i; break; }
+            if (cum >= t1) { lo = i; break; }
         }
-        if (!autoInit) { aLo = lo; aHi = hi; }
-        else { aLo += (lo - aLo) * 0.15f; aHi += (hi - aHi) * 0.15f; }
-
-        float range = Math.max(aHi - aLo, 80f); // limite de ganancia para no amplificar demasiado el ruido
+        if (lo > 50) lo = 50;
+        if (!autoInit) aLo = lo; else aLo += (lo - aLo) * 0.1f;
+        float range = 255f - aLo;
 
         double sum = 0;
         for (int i = 0; i < 256; i++) {
             float v = (i - aLo) / range;
             if (v < 0) v = 0;
-            if (v > 1) v = 1;
             sum += hist[i] * v;
         }
         float mean = (float) (sum / Math.max(1, total));
         float g = 1f;
-        if (mean > 0.01f && mean < 0.42f) g = (float) (Math.log(mean) / Math.log(0.42));
+        if (mean > 0.01f && mean < 0.40f) g = (float) (Math.log(mean) / Math.log(0.40));
         if (g < 1f) g = 1f;
         if (g > 2.2f) g = 2.2f;
         if (!autoInit) { aG = g; autoInit = true; }
-        else aG += (g - aG) * 0.15f;
+        else aG += (g - aG) * 0.1f;
 
+        // Curva gamma con tramo lineal en las sombras: levanta la luz sin amplificar tanto el ruido
+        final float t = 0.06f;
+        final float slope = (float) Math.pow(t, 1.0 / aG) / t;
         for (int i = 0; i < 256; i++) {
             float v = (i - aLo) / range;
             if (v < 0) v = 0;
-            if (v > 1) v = 1;
-            v = (float) Math.pow(v, 1.0 / aG);
-            autoL[i] = (byte) Math.round(v * 255f);
+            float o = v < t ? v * slope : (float) Math.pow(v, 1.0 / aG);
+            if (o > 1) o = 1;
+            autoL[i] = (byte) Math.round(o * 255f);
         }
         return autoL;
     }
