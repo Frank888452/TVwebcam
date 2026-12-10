@@ -1,18 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TV Cam</string>
-
-    <!-- ===== EDITAR ESTAS DOS LINEAS ANTES DE SUBIR A GITHUB ===== -->
-    <!-- camara1decasa2590.netlify.app -->
-    <string name="firebase_url">https://TU-PROYECTO-default-rtdb.firebaseio.com</string>
-    <!-- Contrasena: la MISMA que vas a escribir en la pagina web. Solo letras y numeros (sin &, < ni comillas) -->
-    <string name="Casa2590">cambiame-por-algo-largo-123</string>
-
-    <!-- Ajustes de video (valores seguros para equipos viejos) -->
+    <string name="firebase_url">https://webcam-tv-default-rtdb.firebaseio.com</string>
+    <string name="password">Casa2590</string>
     <integer name="width">320</integer>
     <integer name="height">240</integer>
     <integer name="fps">3</integer>
     <integer name="jpeg_quality">50</integer>
-    <!-- true = solo manda video cuando alguien esta mirando la pagina (ahorra internet y CPU) -->
     <bool name="only_when_watching">true</bool>
 </resources>
