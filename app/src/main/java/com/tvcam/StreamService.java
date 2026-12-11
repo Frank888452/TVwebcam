@@ -43,7 +43,7 @@ public class StreamService extends Service
     private static final String CH = "tvcam";
 
     // Valores por defecto. Despues se controlan desde la pagina web (se guardan en el equipo).
-    private static final boolean DEF_NIGHT = true, DEF_DENOISE = true, DEF_AUTO = true;
+    private static final boolean DEF_NIGHT = false, DEF_DENOISE = true, DEF_AUTO = true;
     private volatile boolean optNight, optDenoise, optAuto;
 
     private Camera camera;
@@ -91,7 +91,7 @@ public class StreamService extends Service
         quality = getResources().getInteger(R.integer.jpeg_quality);
         onlyWatching = getResources().getBoolean(R.bool.only_when_watching);
         SharedPreferences sp0 = Prefs.sp(this);
-        optNight = sp0.getBoolean("o_night", DEF_NIGHT);
+        optNight = false; // modo noche desactivado (dejaba la imagen negra)
         optDenoise = sp0.getBoolean("o_denoise", DEF_DENOISE);
         optAuto = sp0.getBoolean("o_auto", DEF_AUTO);
 
@@ -106,6 +106,7 @@ public class StreamService extends Service
             wifi.acquire();
         } catch (Throwable t) { }
 
+        KeepAliveJob.schedule(this);
         rebuildLut();
         Prefs.sp(this).registerOnSharedPreferenceChangeListener(this);
 
@@ -393,7 +394,7 @@ public class StreamService extends Service
             JSONObject o = new JSONObject(r);
             boolean a = o.optBoolean("auto", optAuto);
             boolean d = o.optBoolean("denoise", optDenoise);
-            boolean n = o.optBoolean("night", optNight);
+            boolean n = false; // el modo noche ya no se usa
             if (a == optAuto && d == optDenoise && n == optNight) return;
             boolean nightChanged = n != optNight;
             optAuto = a; optDenoise = d; optNight = n;

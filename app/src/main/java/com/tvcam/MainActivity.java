@@ -31,6 +31,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         setContentView(R.layout.activity_main);
+        KeepAliveJob.schedule(this);
         status = (TextView) findViewById(R.id.status);
         vB = (TextView) findViewById(R.id.vB);
         vC = (TextView) findViewById(R.id.vC);
