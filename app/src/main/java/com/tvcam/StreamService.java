@@ -408,7 +408,7 @@ public class StreamService extends Service
     private void upload(byte[] jpg) {
         try {
             String b64 = Base64.encodeToString(jpg, Base64.NO_WRAP);
-            http("PUT", base + "/cam/" + room + "/frame.json",
+            http("PUT", base + "/cam/" + room + "/frame.json?print=silent",
                     "{\"n\":" + (++seq) + ",\"d\":\"" + b64 + "\"}");
             netMsg = "";
         } catch (Throwable t) {
